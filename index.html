@@ -23,7 +23,11 @@ header{position:sticky;top:0;padding-top:env(safe-area-inset-top);background:var
 .bar button{border:1px solid var(--line);background:var(--card);color:var(--fg);border-radius:8px;width:40px;height:44px;font-size:18px;cursor:pointer}
 .bar button:disabled{opacity:.35;cursor:default}
 #q{flex:1;min-width:0;height:44px;font-size:18px;padding:0 14px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--fg);outline:none}
-#q:focus{border-color:var(--acc)}
+#q:focus,#len:focus{border-color:var(--acc)}
+#len{width:62px;flex:none;height:44px;font-size:18px;text-align:center;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--fg);outline:none;-moz-appearance:textfield}
+#len::-webkit-inner-spin-button,#len::-webkit-outer-spin-button{-webkit-appearance:none;margin:0}
+.chip.hit{box-shadow:inset 0 0 0 2px var(--acc)}
+.lenbar{display:flex;align-items:center;gap:10px;margin-top:6px}.clr{background:none;border:0;color:var(--acc);font:inherit;font-size:14px;cursor:pointer;padding:0}
 #sug{position:absolute;left:64px;right:16px;top:58px;background:var(--card);border:1px solid var(--line);border-radius:8px;list-style:none;margin:0;padding:4px 0;display:none;box-shadow:0 8px 24px rgba(0,0,0,.12)}
 #sug li{padding:6px 14px;cursor:pointer}
 #sug li.on,#sug li:hover{background:var(--chip)}
@@ -51,6 +55,7 @@ footer{max-width:820px;margin:0 auto;padding:0 16px 30px;color:var(--mut);font-s
 <header><div class="bar">
 <button id="back" title="Back" disabled>&larr;</button>
 <input id="q" placeholder="Look up a word…" autocomplete="off" autocapitalize="off" spellcheck="false" disabled>
+<input id="len" type="number" inputmode="numeric" min="1" max="40" placeholder="#" title="Only words with this many letters" aria-label="Number of letters">
 <ul id="sug"></ul>
 </div></header>
 <div id="status">Loading thesaurus…</div>
@@ -83,8 +88,9 @@ function nearby(w){const r=[];const p=w.slice(0,2);let lo=0,hi=keys.length;while
  for(let i=lo;i<keys.length&&keys[i].startsWith(p);i++){const d=lev(w,keys[i]);if(d<=2)r.push([d,keys[i]])}return r.sort((a,b)=>a[0]-b[0]).slice(0,12).map(x=>x[1])}
 
 const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let N=0;const nlet=w=>w.replace(/[^\p{L}]/gu,'').length;
 function chips(list,cls='',limit=0){const u=[...new Set(list)];const show=limit&&u.length>limit?u.slice(0,limit):u;
- let h='<div class="chips">'+show.map(w=>`<button class="chip ${cls}" data-w="${esc(w)}">${esc(w)}</button>`).join('');
+ let h='<div class="chips">'+show.map(w=>`<button class="chip ${cls}${N&&nlet(w)===N?' hit':''}" data-w="${esc(w)}">${esc(w)}</button>`).join('');
  if(show.length<u.length)h+=`<button class="more" data-rest="${esc(JSON.stringify(u.slice(limit)))}" data-cls="${cls}">+${u.length-limit} more</button>`;
  return h+'</div>'}
 
@@ -93,6 +99,7 @@ function render(word){
  if(!key){const n=nearby(word.toLowerCase());out.innerHTML=`<h1>${esc(word)}</h1><p class="note">Not found.</p>`+(n.length?'<h2>Did you mean</h2>'+chips(n):'');return}
  const ids=lc.get(key);let h=`<h1>${esc(W[ids[0]])}</h1>`;
  if(key!==word.toLowerCase())h+=`<p class="note">Showing results for “${esc(key)}”</p>`;
+ h+='<!--MATCH-->';const pool=[[],[],[]];
  const syns=[...new Set(ids.flatMap(i=>bySyn.get(i)||[]))];
  const rk=i=>Math.min(...S[i][2].map((m,j)=>ids.includes(m)?S[i][6][j]:99999));
  syns.sort((a,b)=>rk(a)-rk(b));const grp={};syns.forEach(i=>(grp[S[i][0]]??=[]).push(i));
@@ -102,7 +109,7 @@ function render(word){
    const parts=g.split(/;\s*(?=")/);const def=esc(parts[0]),ex=parts.slice(1).map(e=>`<em>${esc(e)}</em>`).join('; ');
    const sy=mem.filter(m=>!ids.includes(m)).map(m=>W[m]);
    const simw=sim.flatMap(j=>S[j][2].map(m=>W[m])).filter(w=>w.toLowerCase()!==key);
-   const hy=hyp.flatMap(j=>S[j][2].map(m=>W[m]));
+   const hy=hyp.flatMap(j=>S[j][2].map(m=>W[m]));pool[0].push(...sy);pool[1].push(...simw);
    h+=`<div class="sense"><p class="def">${def}${ex?' — '+ex:''}</p>`;
    if(sy.length)h+=`<div><span class="lbl">synonyms</span>${chips(sy)}</div>`;
    if(simw.length)h+=`<div><span class="lbl">similar</span>${chips(simw,'',12)}</div>`;
@@ -110,9 +117,11 @@ function render(word){
    if(hy.length)h+=`<div><span class="lbl">broader</span>${chips(hy,'dim',8)}</div>`;
    h+='</div>'}}
  const mo=ids.map(i=>byMoby.get(i)).filter(x=>x!=null);
- if(mo.length){const list=mo.flatMap(r=>M[r].slice(1).map(m=>W[m]));h+=`<h2>Related words (${new Set(list).size})</h2>`+chips(list,'',80)}
+ if(mo.length){const list=mo.flatMap(r=>M[r].slice(1).map(m=>W[m]));pool[2].push(...list);h+=`<h2>Related words (${new Set(list).size})</h2>`+chips(list,'',80)}
  if(!syns.length&&!mo.length)h+='<p class="note">No entries.</p>';
- out.innerHTML=h;
+ let mh='';if(N){const seen=new Set([key]);const m=pool.flat().filter(w=>{const k=w.toLowerCase();if(seen.has(k)||nlet(w)!==N)return false;seen.add(k);return true});
+  mh=`<h2>${N}-letter matches (${m.length})</h2>`+(m.length?(()=>{const s=N;N=0;const c=chips(m);N=s;return c})():'<p class="note">No similar words with that many letters.</p>')+'<div class="lenbar"><button class="clr" id="clr">Clear letter filter</button></div><h2 style="margin-top:34px">Full entry</h2>'}
+ out.innerHTML=h.replace('<!--MATCH-->',mh);
 }
 function go(w,push=true){w=w.trim();if(!w)return;if(push&&cur&&cur!==w)hist.push(cur);cur=w;back.disabled=!hist.length;
  q.value=w;hideSug();render(w);scrollTo(0,0);try{location.hash=encodeURIComponent(w)}catch(e){}}
@@ -128,13 +137,16 @@ q.addEventListener('keydown',e=>{const li=[...sug.children];
  li.forEach((l,i)=>l.classList.toggle('on',i===sel))});
 sug.addEventListener('mousedown',e=>{const l=e.target.closest('li');if(l){e.preventDefault();go(l.dataset.w)}});
 q.addEventListener('blur',()=>setTimeout(hideSug,100));
-out.addEventListener('click',e=>{const c=e.target.closest('.chip');if(c){go(c.dataset.w);return}
+const lenEl=$('len');lenEl.value=localStorage.getItem('thes-len')||'';N=+lenEl.value||0;
+function setN(){N=Math.max(0,Math.min(40,parseInt(lenEl.value)||0));localStorage.setItem('thes-len',N||'');if(cur){render(cur)}}
+lenEl.addEventListener('input',setN);lenEl.addEventListener('keydown',e=>{if(e.key==='Enter'){lenEl.blur();if(!cur&&q.value.trim())go(q.value)}});
+out.addEventListener('click',e=>{if(e.target.id==='clr'){lenEl.value='';setN();return}const c=e.target.closest('.chip');if(c){go(c.dataset.w);return}
  const m=e.target.closest('.more');if(m){m.outerHTML=chips(JSON.parse(m.dataset.rest),m.dataset.cls).replace(/^<div class="chips">|<\/div>$/g,'')}});
 back.addEventListener('click',()=>{if(hist.length)go(hist.pop(),false)});
 document.addEventListener('keydown',e=>{if(e.key==='/'&&document.activeElement!==q){e.preventDefault();q.focus();q.select()}});
 $('status').remove();q.disabled=false;q.focus();
 const h=decodeURIComponent(location.hash.slice(1));if(h)go(h,false);
-else out.innerHTML=`<p class="note">${keys.length.toLocaleString()} words and phrases. Type a word and press Enter. Press <b>/</b> to jump to the search box.</p>`;
+else out.innerHTML=`<p class="note">${keys.length.toLocaleString()} words and phrases. Type a word and press Enter. Press <b>/</b> to jump to the search box. Put a number in the <b>#</b> box to list only similar words with that many letters.</p>`;
 })().catch(e=>{document.getElementById('status').textContent='Failed to load: '+e.message+' (needs a modern browser)'});
 </script>
 </body>
